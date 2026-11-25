@@ -73,8 +73,8 @@
 | 实验 | 目录 (`npc/exps/...`) | 状态 | 核心内容 |
 | :--- | :--- | :---: | :--- |
 | 实验二：译码器和编码器 | `exp2_encode83` | 已完成 | 8-3 优先编码器 + 输入有效指示位 + 七段数码管显示 |
-| 实验三：加法器与 ALU | `exp3_alu` | 进行中 | 4 位带符号补码加减法、溢出/进位/零标志、ALU |
-| 实验六：移位寄存器及桶形移位器 | `exp6_shift` | 待开始 | LFSR 伪随机数生成器、8 位桶形移位器 |
+| 实验三：加法器与 ALU | `exp3_alu` | 已完成 | 4 位带符号补码加减法、溢出/进位/零标志、ALU |
+| 实验六：移位寄存器及桶形移位器 | `exp6_shift` | 进行中 | LFSR 伪随机数生成器、8 位桶形移位器 |
 | 实验七：状态机及键盘输入 | `exp7_keyboard` | 待开始 | PS/2 键盘接收、通码/断码状态机、按键计数与 ASCII 显示 |
 | 实验八：VGA 接口控制器实现 | `exp8_vga` | 待开始 | 640x480@60Hz 行场同步时序、显存读图输出 |
 
@@ -96,4 +96,20 @@
 - **复现命令**：
   ```bash
   make -C npc EXP=exp2_encode83 lint && make -C npc EXP=exp2_encode83 run
+  ```
+
+### 实验三：加法器与 ALU（`exp3_alu`）
+- **实验目标**：实现 4 位带符号补码 ALU，支持加、减、取反、与、或、异或、有符号比较（`A < B`）与判等（`A == B`）共 8 种运算，并输出 `carry`、`overflow`、`zero` 标志位。
+- **核心模块**（`npc/exps/exp3_alu/vsrc/`）：
+  - `alu.v`：统一加减法器（减法、比较、判等复用 `A + (~B) + 1`）+ 4 种逻辑运算 + `MuxKeyWithDefault #(8, 3, 4)` 汇总输出；无 `always` 块、零警告通过 `-Wall`。
+  - `bcd7seg.v`：复用实验二的七段数码管译码模块。
+  - `top.v`：顶层实例化连接 `alu` 与 `bcd7seg`，将 `result` 以十六进制显示在 `seg0`。
+- **引脚映射**（`constr/top.nxdc`）：`a -> SW3..SW0`、`b -> SW7..SW4`、`op -> SW10..SW8`、`result -> LD3..LD0`、`carry -> LD5`、`overflow -> LD6`、`zero -> LD7`、`seg0 -> SEG0A..SEG0G, DEC0P`。
+- **核心知识点与踩坑**：
+  - **减最小负数（`-8`）溢出判断**：必须用取反未加 1 的 `b_xor[3]` 与 `a[3]` 比较同号性（`(a[3] == b_xor[3]) & (add_res[3] != a[3])`），才能正确检测 `0 - (-8)` 溢出；先算 `(~b)+1` 再判符号会漏判 `-8`。
+  - **有符号比较**：利用减法结果与溢出位 `less_signed = add_res[3] ^ add_of`，即使减法溢出（如 `-8 - 1`）也能正确得出 `A < B`。
+  - **零标志**：使用一元约简 `~(|result)` 替代比较器。
+- **复现命令**：
+  ```bash
+  make -C npc EXP=exp3_alu lint && make -C npc EXP=exp3_alu run
   ```

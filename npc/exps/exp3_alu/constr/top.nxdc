@@ -1,0 +1,9 @@
+top=top
+a (SW3, SW2, SW1, SW0)
+b (SW7, SW6, SW5, SW4)
+op (SW10, SW9, SW8)
+result (LD3, LD2, LD1, LD0)
+carry LD5
+overflow LD6
+zero LD7
+seg0 (SEG0A, SEG0B, SEG0C, SEG0D, SEG0E, SEG0F, SEG0G, DEC0P)
