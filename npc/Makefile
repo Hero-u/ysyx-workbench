@@ -1,9 +1,27 @@
 # ======================== 基本配置（可用命令行覆盖） ========================
-# ?= 表示仅在变量未定义时赋默认值，方便切换实验，例如：make TOPNAME=light ...
-# Verilog 顶层模块名
+# 支持两种用法（避免不同实验互相覆盖）：
+#   1) 默认运行当前基础练习：make run / make lint
+#   2) 按实验独立目录运行：  make EXP=exp2_encode83 run / make EXP=exp2_encode83 lint
+# 公共 RTL 模板文件（Reg / MuxKey 积木，所有实验均可直接复用）
+COMMON_VSRCS := $(abspath ./vsrc/Reg.v ./vsrc/MuxKeyInternal.v ./vsrc/MuxKey.v ./vsrc/MuxKeyWithDefault.v)
+
+ifdef EXP
+# 独立实验目录模式：exps/<EXP>/{vsrc,constr,csrc}，产物隔离在 build/<EXP>/
+EXP_DIR := exps/$(EXP)
+TOPNAME ?= top
+NXDC_FILES ?= $(wildcard $(EXP_DIR)/constr/*.nxdc)
+VSRCS ?= $(shell find $(abspath $(EXP_DIR)/vsrc) -name "*.v") $(COMMON_VSRCS)
+CSRCS ?= $(shell find $(abspath $(EXP_DIR)/csrc) -name "*.c" -or -name "*.cc" -or -name "*.cpp")
+BUILD_DIR = ./build/$(EXP)
+else
+# 默认模式：运行 npc/ 下的默认顶层模块
 TOPNAME ?= light
-# NVBoard 引脚约束文件（.nxdc）
 NXDC_FILES ?= constr/light.nxdc
+VSRCS ?= $(abspath ./vsrc/$(TOPNAME).v) $(COMMON_VSRCS)
+CSRCS ?= $(abspath ./csrc/main_light.cpp)
+BUILD_DIR = ./build
+endif
+
 # 额外的 C/C++ 头文件搜索路径
 INC_PATH ?=
 
@@ -18,10 +36,9 @@ VERILATOR = verilator
 # --x-initial fast : 寄存器/变量按更快的方式初始化
 # --noassert       : 禁用 RTL 中的断言，减少仿真开销
 VERILATOR_CFLAGS += -MMD --build -cc -Wall \
-				-O3 --x-assign fast --x-initial fast --noassert 
+				-O3 --x-assign fast --x-initial fast --noassert
+
 # ======================== 构建输出目录与目标文件名 ========================
-# 构建产物总目录
-BUILD_DIR = ./build
 # Verilator 生成的 C++ 源码和中间 .o 文件目录
 OBJ_DIR = $(BUILD_DIR)/obj_dir
 # 最终生成的仿真可执行文件路径
@@ -30,7 +47,7 @@ BIN = $(BUILD_DIR)/$(TOPNAME)
 # 默认目标（放在 include ../Makefile 之前，确保直接输入 make 时默认构建 $(BIN)）
 default: $(BIN)
 
-# 解析 Makefile 时立即创建 ./build 目录，避免后续生成文件时目录不存在
+# 解析 Makefile 时立即创建构建目录，避免后续生成文件时目录不存在
 $(shell mkdir -p $(BUILD_DIR))
 
 # ======================== NVBoard 引脚自动绑定 ========================
@@ -40,12 +57,8 @@ SRC_AUTO_BIND = $(abspath $(BUILD_DIR)/auto_bind.cpp)
 $(SRC_AUTO_BIND): $(NXDC_FILES)
 	python3 $(NVBOARD_HOME)/scripts/auto_pin_bind.py $^ $@
 
-# ======================== 项目源文件列表 ========================
-# 显式指定当前实验的 RTL 与 C++ 入口（不直接用 find，避免 csrc/ 下多个 main_*.cpp 冲突）
-VSRCS ?= $(abspath ./vsrc/$(TOPNAME).v ./vsrc/Reg.v ./vsrc/MuxKeyInternal.v ./vsrc/MuxKey.v ./vsrc/MuxKeyWithDefault.v)
-CSRCS ?= $(abspath ./csrc/main_light.cpp)
-# 将自动生成的引脚绑定代码追加到 C++ 源文件列表中一起编译
-CSRCS += $(SRC_AUTO_BIND)
+# 将自动生成的引脚绑定代码追加到 C++ 源文件列表中一起编译（用 override 确保命令行覆盖 CSRCS 时依然会追加）
+override CSRCS += $(SRC_AUTO_BIND)
 
 # ======================== 引入 NVBoard 构建规则 ========================
 # 若未设置环境变量 NVBOARD_HOME，则默认指向同级的 ../nvboard 目录
@@ -89,7 +102,7 @@ lint:
 wave:
 	gtkwave wave.vcd
 
-# 清理构建产物
+# 清理构建产物（带 EXP=... 时只清理该实验，不带时清理整个 ./build）
 clean:
 	rm -rf $(BUILD_DIR)
 
