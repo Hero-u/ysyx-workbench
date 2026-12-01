@@ -74,9 +74,9 @@
 | :--- | :--- | :---: | :--- |
 | 实验二：译码器和编码器 | `exp2_encode83` | 已完成 | 8-3 优先编码器 + 输入有效指示位 + 七段数码管显示 |
 | 实验三：加法器与 ALU | `exp3_alu` | 已完成 | 4 位带符号补码加减法、溢出/进位/零标志、ALU |
-| 实验六：移位寄存器及桶形移位器 | `exp6_shift` | 进行中 | LFSR 伪随机数生成器、8 位桶形移位器 |
-| 实验七：状态机及键盘输入 | `exp7_keyboard` | 待开始 | PS/2 键盘接收、通码/断码状态机、按键计数与 ASCII 显示 |
-| 实验八：VGA 接口控制器实现 | `exp8_vga` | 待开始 | 640x480@60Hz 行场同步时序、显存读图输出 |
+| 实验六：移位寄存器及桶形移位器 | `exp6_shift` | 已完成 | LFSR 伪随机数生成器、8 位桶形移位器 |
+| 实验七：状态机及键盘输入 | `exp7_keyboard` | 已完成 | PS/2 键盘接收、通码/断码状态机、按键计数与 ASCII 显示 |
+| 实验八：VGA 接口控制器实现 | `exp8_vga` | 已完成 | 640x480@60Hz 行场同步时序、显存读图输出 |
 
 ---
 
@@ -112,4 +112,93 @@
 - **复现命令**：
   ```bash
   make -C npc EXP=exp3_alu lint && make -C npc EXP=exp3_alu run
+  ```
+
+### 实验六：移位寄存器及桶形移位器（`exp6_shift`）
+- **实验目标**：实现 8 位 LFSR 伪随机数发生器（周期 255），用按钮步进触发，并将 8 位结果同时显示在 LED 与两位十六进制七段数码管上；同时掌握移位寄存器与 3 级组合逻辑桶形移位器原理。
+- **核心模块**（`npc/exps/exp6_shift/vsrc/`）：
+  - `lfsr.v`：使用 `Reg #(8, 8'b0000_0001)` 模板实现 8 位右移 LFSR，反馈位 `x8 = x4 ^ x3 ^ x2 ^ x0`，并加入全 0 自恢复保护（`00 -> 01`）。
+  - `bcd7seg.v`：复用七段数码管译码模块。
+  - `top.v`：使用 1 位 `Reg` 对 `BTNC` 做上升沿检测产生单周期写使能 `btn_posedge = btn & (~btn_prev)`，并将 `led[7:4]` 与 `led[3:0]` 分别译码到 `seg1` 和 `seg0`。
+- **引脚映射**（`constr/top.nxdc`）：`btn -> BTNC`、`led -> LD7..LD0`、`seg0 -> SEG0*`、`seg1 -> SEG1*`（`clk`/`rst` 由 C++ 驱动）。
+- **核心知识点与踩坑**：
+  - **禁止把按钮直接当 `clk`**：保持单一系统时钟 `clk`，用 1 拍延迟寄存器提取按钮上升沿 `btn & (~btn_prev)` 去驱动 `.wen`，既满足同步电路规范，又能精确每按一次步进 1 拍。
+  - **时序逻辑 C++ 驱动**：有 `clk`/`rst` 的实验必须用带 `single_cycle()` 与 `reset(10)` 的 `main.cpp`（不能沿用组合逻辑版仅调 `dut.eval()`）。
+  - **位宽对齐**：NVBoard 数码管带小数点共 8 位（`[7:0]`），且 8 位数据拆成高 4 位 `led[7:4]` 与低 4 位 `led[3:0]` 分别显示。
+- **复现命令**：
+  ```bash
+  make -C npc EXP=exp6_shift lint && make -C npc EXP=exp6_shift run
+  ```
+
+### 实验七：状态机及键盘输入（`exp7_keyboard`）
+- **实验目标**：实现 PS/2 键盘单按键扫描码、ASCII 码显示与累计按键次数统计（按住不放只计 1 次，松开按键低四位数码管全灭）。
+- **核心模块**（`npc/exps/exp7_keyboard/vsrc/`）：
+  - `ps2_keyboard.v`：3 拍同步链检测 `ps2_clk` 下降沿，接收 11 bit 帧（起始位 0 + 8 位数据 + 奇校验 + 停止位 1），校验通过后输出单周期脉冲 `data_valid` 与 `data[7:0]`。
+  - `kbd_fsm.v`：用 `Reg` + `MuxKeyWithDefault` 实现三状态机（`S_IDLE` / `S_PRESSED` / `S_BREAK`），仅在 `S_IDLE -> S_PRESSED` 边累加 `key_cnt` 并锁存 `cur_key`，忽略 `0xE0` 扩展前缀，遇到 `0xF0` 进入 `S_BREAK` 吸收松开键码。
+  - `scancode2ascii.v`：用 `MuxKeyWithDefault #(36, 8, 8)` 实现 `a~z`、`0~9` 的 AT Set-2 扫描码到 ASCII 查找表。
+  - `top.v`：顶层连接 3 个核心模块与 6 个 `bcd7seg`，布局为 `[seg7 seg6] 次数 | [seg5 seg4] 熄灭分隔 | [seg3 seg2] ASCII | [seg1 seg0] 扫描码`。
+- **引脚映射**（`constr/top.nxdc`）：`ps2_clk -> PS2_CLK`、`ps2_data -> PS2_DAT`、`seg0~seg7 -> SEG0*~SEG7*`。
+- **核心知识点与踩坑**：
+  - **同步链复位假边沿 bug**：NVBoard 虚拟 PS/2 键盘空闲时 `ps2_clk` 初始电平为 `0`（真实键盘为 `1`）。若复位时将 `ps2_clk_sync` 硬赋为 `3'b111`，复位释放后会凭空触发 1 次假下降沿，导致接收帧计数器 `count` 永久错位 1 位、所有按键校验失败。解决：复位期间也让 `ps2_clk_sync` 持续采样真实引脚电平 `ps2_clk_sync <= {ps2_clk_sync[1:0], ps2_clk}`。
+  - **NVBoard 使用提醒**：不要鼠标点中右侧 UART 终端（保持黑色光标），否则键盘事件会被 UART 截获。
+- **复现命令**：
+  ```bash
+  make -C npc EXP=exp7_keyboard lint && make -C npc EXP=exp7_keyboard run
+  ```
+
+### 实验八：VGA 接口控制器实现（`exp8_vga`）
+- **实验目标**：实现 640×480@60Hz VGA 时序控制器与 24-bit 静态显存，在 NVBoard 上显示静态图片，并提供自定义图片转 `.hex` 工具。
+- **核心模块**（`npc/exps/exp8_vga/vsrc/`）：
+  - `vga_ctrl.v`：使用两个 `Reg #(10, 10'd1)` 实现 800×525 扫描计数（`x_cnt`/`y_cnt`），产生 `hsync`、`vsync`、`valid` 及有效坐标 `h_addr (0~639)`、`v_addr (0~479)`，无 `always` 块。
+  - `vmem.v`：按列对齐的 24-bit 真彩色显存（`{h_addr[9:0], v_addr[8:0]}`，640×512 = 327680 字），启动时 `$readmemh` 读取 `exps/exp8_vga/resource/picture.hex`，并用 `in_screen` 边界判断确保 10 位 `v_addr` 全位宽有效、零 `UNUSEDSIGNAL` 警告。
+  - `top.v`：顶层实例化连接 `vga_ctrl` 与 `vmem`。
+  - `scripts/img2hex.py`：使用 Pillow 将任意 PNG/JPG/BMP 等比缩放或拉伸为 640×512 24-bit `.hex` 显存文件（替换图片无需重编 RTL）。
+- **引脚映射**（`constr/top.nxdc`）：`VGA_VSYNC`、`VGA_HSYNC`、`VGA_BLANK_N`、`VGA_R/G/B`（`VGA_CLK` 在 NVBoard 中无需绑定）。
+- **核心知识点与踩坑**：
+  - `$readmemh` 的相对路径相对于进程启动工作目录（`make -C npc ...` 时为 `npc/`），需写成 `exps/exp8_vga/resource/picture.hex`。
+  - 480 行对齐到 512 行后可直接用位拼接 `{h_addr, v_addr[8:0]}` 寻址，省去硬件乘法器。
+- **复现命令**：
+  ```bash
+  make -C npc EXP=exp8_vga lint && make -C npc EXP=exp8_vga run
+  ```
+
+---
+
+## 五、sCPU / sEMU / DiffTest 归档
+
+### 1. 用 RTL 实现简单处理器 sCPU（`npc/exps/scpu/`）
+- **指令集规范**：遵循 v26.07 F6 的 **sISA v2.0**（8 位 `PC`、4×8 位 `GPR`、`add` / `io` / 增强 `li` / 相对跳转 `bner0` 4 条定长 8 位指令，支持 LED / 数码管 / 开关 / 按钮 4 类外设）。
+- **核心模块**（全程 `Reg` + `MuxKey` 模板，零 `always`、`-Wall` 零警告）：
+  - `rom.v`：256×8 只读指令存储器，存放 `1+2+...+10 = 55 (0x37)` 的 12 条机器码。
+  - `gpr.v`：4×8 通用寄存器堆（2 读 1 写），使用 `/* verilator public_flat_rd */` 暴露 `r0~r3` 供 DiffTest 访问。
+  - `scpu.v`：单周期数据通路与译码控制（读口 1 复用、PC 加法器复用、`offset` 4→8 位符号扩展、LED/数码管输出保持寄存器）。
+  - `top.v` + `main.cpp`：接入 NVBoard，并支持终端逐拍打印 `PC`、`R0~R3`、`LED` 轨迹，停机后自动停止打印。
+- **复现命令**：
+  ```bash
+  make -C npc EXP=scpu lint && make -C npc EXP=scpu run
+  ```
+
+### 2. 指令集模拟器 sEMU（`npc/exps/semu/sEMU.c`）
+- **核心思路**：用 C 语言状态机直接实现 sISA v2.0 状态机（`PC`、`R[4]`、`M[256]` + `inst_cycle()`），无需关心电路结构、端口复用、时序与面积功耗，仅用 ~80 行 C 代码即可精确模拟指令语义。
+- **对比 `sEMU` 和 `sCPU`（E4 思考题）**：
+  - `sEMU`（软件模拟器）顺序执行，只需关心 **ISA 指令语义对不对**，开发调试成本极低，适合做功能验证的黄金参考模型（REF）。
+  - `sCPU`（RTL 处理器）并行硬件执行，必须关心 **数据通路冲突**（读口复用、PC 加法器复用）、**端口/位宽对齐**、**时序、面积、功耗与频率**。
+- **复现命令**：
+  ```bash
+  gcc -Wall -Wextra -Werror npc/exps/semu/sEMU.c -o npc/build/semu/sEMU && ./npc/build/semu/sEMU
+  ```
+
+### 3. sCPU 与 sEMU 接入 DiffTest（`npc/exps/scpu/csrc/`）
+- **让 sCPU 和 sEMU 进行 DiffTest**：
+  - 将 sEMU 去掉 `main()` 改为库文件 `sEMU.h` + `sEMU.cpp`，放到 `npc/exps/scpu/csrc/` 下由 `Makefile` 自动链接进 Verilator 仿真。
+  - 在 `main.cpp` 中每执行 1 拍 `single_cycle()`（DUT）同步执行 1 步 `ref_inst_cycle()`（REF），通过 `dut.rootp` 读取 `pc_reg` 与 `r0~r3`。
+- **完善报错信息 & 让 DiffTest 检查 PC 值**：
+  - `difftest_check()` 同时比对 **Next PC** 与全部 **4 个 GPR（`R0~R3`）**。
+  - 一旦出现差异，立即输出出错周期 `Cycle`、触发错误的 `Exec PC` 与指令机器码 `inst`、DUT 与 REF 的 `Next PC` 和逐个 `R[0..3]` 对照并用 `<-- DIFF!` 标注出差异项，随即中止仿真。
+- **故障注入验证方法**：
+  - **测试 GPR 检测**：在 `scpu.v` 中临时把 `add_res = rdata1 + rdata2` 改成 `rdata1 + rdata2 + 8'd1`，DiffTest 会在 `cyc=3`（`Exec PC=2, inst=0x01`）第一时间抓出 `GPR R[0]` 不一致。
+  - **测试 PC 检测**：在 `scpu.v` 中临时把 `offset_sext` 改错（如零扩展 `{4'b0, offset}` 替代符号扩展），DiffTest 会在 `cyc=9`（`Exec PC=8, inst=0xf9`）当拍抓出 `Next PC` 不一致（即使 GPR 没变）。
+- **复现命令**：
+  ```bash
+  make -C npc EXP=scpu run
   ```
