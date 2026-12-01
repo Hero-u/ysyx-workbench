@@ -9,7 +9,9 @@
 !*.cpp
 !*.nxdc
 !*.md
+!*.py
 !.gitignore
 !README.md
 !AGENTS.md
 build/
+obj_dir/
