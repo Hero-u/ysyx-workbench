@@ -9,7 +9,7 @@ module vmem (
 
   initial begin
     // 注意：make -C npc EXP=exp8_vga run 时工作目录在 npc/
-    $readmemh("exps/exp8_vga/resource/picture.hex", vga_mem);
+    $readmemh("e4_exps/exp8_vga/resource/picture.hex", vga_mem);
   end
 
   wire in_screen = (h_addr < 10'd640) & (v_addr < 10'd480);

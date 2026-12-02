@@ -8,7 +8,7 @@
 
 为了避免每个实验相互覆盖 RTL / 约束 / C++ / Makefile，本项目约定：
 - **公共模板库**（`npc/vsrc/`）：`Reg.v`、`MuxKeyInternal.v`、`MuxKey.v`、`MuxKeyWithDefault.v`，所有实验自动引入复用。
-- **独立实验目录**（`npc/exps/<实验名>/`）：每个实验各自保存 `vsrc/`、`constr/`、`csrc/`，构建产物独立隔离在 `npc/build/<实验名>/`。
+- **独立实验目录**（`npc/e4_exps/<实验名>/`）：每个实验各自保存 `vsrc/`、`constr/`、`csrc/`，构建产物独立隔离在 `npc/build/<实验名>/`。
 - **一键切换命令**（无需修改 `Makefile`）：
   ```bash
   # 静态代码检查
@@ -70,7 +70,7 @@
 
 ## 三、数字电路与计算机组成必做实验进度
 
-| 实验 | 目录 (`npc/exps/...`) | 状态 | 核心内容 |
+| 实验 | 目录 (`npc/e4_exps/...`) | 状态 | 核心内容 |
 | :--- | :--- | :---: | :--- |
 | 实验二：译码器和编码器 | `exp2_encode83` | 已完成 | 8-3 优先编码器 + 输入有效指示位 + 七段数码管显示 |
 | 实验三：加法器与 ALU | `exp3_alu` | 已完成 | 4 位带符号补码加减法、溢出/进位/零标志、ALU |
@@ -84,7 +84,7 @@
 
 ### 实验二：译码器和编码器（`exp2_encode83`）
 - **实验目标**：实现带使能端和有效指示位的 8-3 高位优先编码器，并将编码结果同步输出到 LED 与七段数码管。
-- **核心模块**（`npc/exps/exp2_encode83/vsrc/`）：
+- **核心模块**（`npc/e4_exps/exp2_encode83/vsrc/`）：
   - `encode83.v`：纯数据流实现高位优先编码（`valid = en & (|x)`，从 `x[7]` 向下逐级优先级选择 `y[2:0]`）。
   - `bcd7seg.v`：使用 `MuxKeyWithDefault #(16, 4, 8)` 实现 4 位十六进制（`0 ~ F`）到 NVBoard 共阳极七段数码管（低电平有效，`{A,B,C,D,E,F,G,DP}`）的译码，可直接在后续实验中复用。
   - `top.v`：顶层实例化连接 `encode83` 与 `bcd7seg`，无有效输入（`valid == 0`）时熄灭数码管（`8'b1111_1111`）。
@@ -100,7 +100,7 @@
 
 ### 实验三：加法器与 ALU（`exp3_alu`）
 - **实验目标**：实现 4 位带符号补码 ALU，支持加、减、取反、与、或、异或、有符号比较（`A < B`）与判等（`A == B`）共 8 种运算，并输出 `carry`、`overflow`、`zero` 标志位。
-- **核心模块**（`npc/exps/exp3_alu/vsrc/`）：
+- **核心模块**（`npc/e4_exps/exp3_alu/vsrc/`）：
   - `alu.v`：统一加减法器（减法、比较、判等复用 `A + (~B) + 1`）+ 4 种逻辑运算 + `MuxKeyWithDefault #(8, 3, 4)` 汇总输出；无 `always` 块、零警告通过 `-Wall`。
   - `bcd7seg.v`：复用实验二的七段数码管译码模块。
   - `top.v`：顶层实例化连接 `alu` 与 `bcd7seg`，将 `result` 以十六进制显示在 `seg0`。
@@ -116,7 +116,7 @@
 
 ### 实验六：移位寄存器及桶形移位器（`exp6_shift`）
 - **实验目标**：实现 8 位 LFSR 伪随机数发生器（周期 255），用按钮步进触发，并将 8 位结果同时显示在 LED 与两位十六进制七段数码管上；同时掌握移位寄存器与 3 级组合逻辑桶形移位器原理。
-- **核心模块**（`npc/exps/exp6_shift/vsrc/`）：
+- **核心模块**（`npc/e4_exps/exp6_shift/vsrc/`）：
   - `lfsr.v`：使用 `Reg #(8, 8'b0000_0001)` 模板实现 8 位右移 LFSR，反馈位 `x8 = x4 ^ x3 ^ x2 ^ x0`，并加入全 0 自恢复保护（`00 -> 01`）。
   - `bcd7seg.v`：复用七段数码管译码模块。
   - `top.v`：使用 1 位 `Reg` 对 `BTNC` 做上升沿检测产生单周期写使能 `btn_posedge = btn & (~btn_prev)`，并将 `led[7:4]` 与 `led[3:0]` 分别译码到 `seg1` 和 `seg0`。
@@ -132,7 +132,7 @@
 
 ### 实验七：状态机及键盘输入（`exp7_keyboard`）
 - **实验目标**：实现 PS/2 键盘单按键扫描码、ASCII 码显示与累计按键次数统计（按住不放只计 1 次，松开按键低四位数码管全灭）。
-- **核心模块**（`npc/exps/exp7_keyboard/vsrc/`）：
+- **核心模块**（`npc/e4_exps/exp7_keyboard/vsrc/`）：
   - `ps2_keyboard.v`：3 拍同步链检测 `ps2_clk` 下降沿，接收 11 bit 帧（起始位 0 + 8 位数据 + 奇校验 + 停止位 1），校验通过后输出单周期脉冲 `data_valid` 与 `data[7:0]`。
   - `kbd_fsm.v`：用 `Reg` + `MuxKeyWithDefault` 实现三状态机（`S_IDLE` / `S_PRESSED` / `S_BREAK`），仅在 `S_IDLE -> S_PRESSED` 边累加 `key_cnt` 并锁存 `cur_key`，忽略 `0xE0` 扩展前缀，遇到 `0xF0` 进入 `S_BREAK` 吸收松开键码。
   - `scancode2ascii.v`：用 `MuxKeyWithDefault #(36, 8, 8)` 实现 `a~z`、`0~9` 的 AT Set-2 扫描码到 ASCII 查找表。
@@ -148,16 +148,17 @@
 
 ### 实验八：VGA 接口控制器实现（`exp8_vga`）
 - **实验目标**：实现 640×480@60Hz VGA 时序控制器与 24-bit 静态显存，在 NVBoard 上显示静态图片，并提供自定义图片转 `.hex` 工具。
-- **核心模块**（`npc/exps/exp8_vga/vsrc/`）：
+- **核心模块**（`npc/e4_exps/exp8_vga/vsrc/`）：
   - `vga_ctrl.v`：使用两个 `Reg #(10, 10'd1)` 实现 800×525 扫描计数（`x_cnt`/`y_cnt`），产生 `hsync`、`vsync`、`valid` 及有效坐标 `h_addr (0~639)`、`v_addr (0~479)`，无 `always` 块。
-  - `vmem.v`：按列对齐的 24-bit 真彩色显存（`{h_addr[9:0], v_addr[8:0]}`，640×512 = 327680 字），启动时 `$readmemh` 读取 `exps/exp8_vga/resource/picture.hex`，并用 `in_screen` 边界判断确保 10 位 `v_addr` 全位宽有效、零 `UNUSEDSIGNAL` 警告。
+  - `vmem.v`：按列对齐的 24-bit 真彩色显存（`{h_addr[9:0], v_addr[8:0]}`，640×512 = 327680 字），启动时 `$readmemh` 读取 `e4_exps/exp8_vga/resource/picture.hex`，并用 `in_screen` 边界判断确保 10 位 `v_addr` 全位宽有效、零 `UNUSEDSIGNAL` 警告。
   - `top.v`：顶层实例化连接 `vga_ctrl` 与 `vmem`。
   - `scripts/img2hex.py`：使用 Pillow 将任意 PNG/JPG/BMP 等比缩放或拉伸为 640×512 24-bit `.hex` 显存文件（替换图片无需重编 RTL）。
 - **引脚映射**（`constr/top.nxdc`）：`VGA_VSYNC`、`VGA_HSYNC`、`VGA_BLANK_N`、`VGA_R/G/B`（`VGA_CLK` 在 NVBoard 中无需绑定）。
 - **核心知识点与踩坑**：
-  - `$readmemh` 的相对路径相对于进程启动工作目录（`make -C npc ...` 时为 `npc/`），需写成 `exps/exp8_vga/resource/picture.hex`。
+  - `$readmemh` 的相对路径以进程启动目录为基准。`make -C npc ...` 从 `npc/` 启动仿真，因此使用 `e4_exps/exp8_vga/resource/picture.hex`。
   - 480 行对齐到 512 行后可直接用位拼接 `{h_addr, v_addr[8:0]}` 寻址，省去硬件乘法器。
 - **复现命令**：
+  如果新检出的工作区缺少生成的 `picture.hex`，先在仓库根目录执行 `python3 npc/e4_exps/exp8_vga/scripts/img2hex.py <图片路径>`。
   ```bash
   make -C npc EXP=exp8_vga lint && make -C npc EXP=exp8_vga run
   ```
@@ -166,7 +167,7 @@
 
 ## 五、sCPU / sEMU / DiffTest 归档
 
-### 1. 用 RTL 实现简单处理器 sCPU（`npc/exps/scpu/`）
+### 1. 用 RTL 实现简单处理器 sCPU（`npc/e4_exps/scpu/`）
 - **指令集规范**：遵循 v26.07 F6 的 **sISA v2.0**（8 位 `PC`、4×8 位 `GPR`、`add` / `io` / 增强 `li` / 相对跳转 `bner0` 4 条定长 8 位指令，支持 LED / 数码管 / 开关 / 按钮 4 类外设）。
 - **核心模块**（全程 `Reg` + `MuxKey` 模板，零 `always`、`-Wall` 零警告）：
   - `rom.v`：256×8 只读指令存储器，存放 `1+2+...+10 = 55 (0x37)` 的 12 条机器码。
@@ -178,19 +179,20 @@
   make -C npc EXP=scpu lint && make -C npc EXP=scpu run
   ```
 
-### 2. 指令集模拟器 sEMU（`npc/exps/semu/sEMU.c`）
+### 2. 指令集模拟器 sEMU（`npc/e4_exps/semu/sEMU.c`）
 - **核心思路**：用 C 语言状态机直接实现 sISA v2.0 状态机（`PC`、`R[4]`、`M[256]` + `inst_cycle()`），无需关心电路结构、端口复用、时序与面积功耗，仅用 ~80 行 C 代码即可精确模拟指令语义。
 - **对比 `sEMU` 和 `sCPU`（E4 思考题）**：
   - `sEMU`（软件模拟器）顺序执行，只需关心 **ISA 指令语义对不对**，开发调试成本极低，适合做功能验证的黄金参考模型（REF）。
   - `sCPU`（RTL 处理器）并行硬件执行，必须关心 **数据通路冲突**（读口复用、PC 加法器复用）、**端口/位宽对齐**、**时序、面积、功耗与频率**。
 - **复现命令**：
   ```bash
-  gcc -Wall -Wextra -Werror npc/exps/semu/sEMU.c -o npc/build/semu/sEMU && ./npc/build/semu/sEMU
+  mkdir -p npc/build/semu
+  gcc -Wall -Wextra -Werror npc/e4_exps/semu/sEMU.c -o npc/build/semu/sEMU && ./npc/build/semu/sEMU
   ```
 
-### 3. sCPU 与 sEMU 接入 DiffTest（`npc/exps/scpu/csrc/`）
+### 3. sCPU 与 sEMU 接入 DiffTest（`npc/e4_exps/scpu/csrc/`）
 - **让 sCPU 和 sEMU 进行 DiffTest**：
-  - 将 sEMU 去掉 `main()` 改为库文件 `sEMU.h` + `sEMU.cpp`，放到 `npc/exps/scpu/csrc/` 下由 `Makefile` 自动链接进 Verilator 仿真。
+  - 将 sEMU 去掉 `main()` 改为库文件 `sEMU.h` + `sEMU.cpp`，放到 `npc/e4_exps/scpu/csrc/` 下由 `Makefile` 自动链接进 Verilator 仿真。
   - 在 `main.cpp` 中每执行 1 拍 `single_cycle()`（DUT）同步执行 1 步 `ref_inst_cycle()`（REF），通过 `dut.rootp` 读取 `pc_reg` 与 `r0~r3`。
 - **完善报错信息 & 让 DiffTest 检查 PC 值**：
   - `difftest_check()` 同时比对 **Next PC** 与全部 **4 个 GPR（`R0~R3`）**。

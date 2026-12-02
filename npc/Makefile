@@ -6,8 +6,8 @@
 COMMON_VSRCS := $(abspath ./vsrc/Reg.v ./vsrc/MuxKeyInternal.v ./vsrc/MuxKey.v ./vsrc/MuxKeyWithDefault.v)
 
 ifdef EXP
-# 独立实验目录模式：exps/<EXP>/{vsrc,constr,csrc}，产物隔离在 build/<EXP>/
-EXP_DIR := exps/$(EXP)
+# E4 实验目录：e4_exps/<EXP>/{vsrc,constr,csrc}，产物隔离在 build/<EXP>/
+EXP_DIR := e4_exps/$(EXP)
 TOPNAME ?= top
 NXDC_FILES ?= $(wildcard $(EXP_DIR)/constr/*.nxdc)
 VSRCS ?= $(shell find $(abspath $(EXP_DIR)/vsrc) -name "*.v") $(COMMON_VSRCS)

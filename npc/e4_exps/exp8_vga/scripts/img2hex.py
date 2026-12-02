@@ -2,9 +2,9 @@
 """将任意常见图片（PNG/JPG/BMP 等）转换为实验八 VGA 显存格式（640x512, 24-bit RGB888, 按列排列）。
 
 用法示例：
-  python3 npc/exps/exp8_vga/scripts/img2hex.py my_photo.png
-  python3 npc/exps/exp8_vga/scripts/img2hex.py my_photo.jpg --stretch
-  python3 npc/exps/exp8_vga/scripts/img2hex.py my_photo.png -o npc/exps/exp8_vga/resource/picture.hex
+  python3 npc/e4_exps/exp8_vga/scripts/img2hex.py my_photo.png
+  python3 npc/e4_exps/exp8_vga/scripts/img2hex.py my_photo.jpg --stretch
+  python3 npc/e4_exps/exp8_vga/scripts/img2hex.py my_photo.png -o npc/e4_exps/exp8_vga/resource/picture.hex
 """
 
 import argparse

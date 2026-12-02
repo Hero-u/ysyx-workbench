@@ -10,7 +10,7 @@
 static uint8_t PC = 0;
 static uint8_t R[4] = {0, 0, 0, 0};
 
-// 与 npc/exps/scpu/vsrc/rom.v 完全一致的 1+2+...+10 程序
+// 与 npc/e4_exps/scpu/vsrc/rom.v 完全一致的 1+2+...+10 程序
 static uint8_t M[256] = {
     0x86, // 0:  li    r0, 2<<2   ; r0 = 8
     0x92, // 1:  li    r1, 2<<0   ; r1 = 2
