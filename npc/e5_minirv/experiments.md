@@ -18,11 +18,11 @@
 - [x] **E5-10** [EMU 的 `lbu`](#e5-10-emu-的-lbu)，核对四个字节位置和零扩展。
 - [x] **E5-11** [EMU 的 `sb`](#e5-11-emu-的-sb)，核对目标字节和整字读回。
 - [x] **E5-12** [EMU 的 `ebreak`](#e5-12-emu-的-ebreak)，核对停机地址和退出结果（§2.8、第 34 章）。
-- [ ] **E5-13** NPC 的 `addi`，核对取指、程序装载、执行拍数和写回。
-- [ ] **E5-14** NPC 的 `jalr`，复跑 E5-05，比较状态轨迹。
-- [ ] **E5-15** 跑通 [Verilator DPI-C 示例](https://verilator.org/guide/latest/connecting.html#direct-programming-interface-dpi)，保存命令和输出。
-- [ ] **E5-16** NPC 的 `ebreak`，核对 RTL 触发和 C++ 退出。
-- [ ] **E5-17** 完整 NPC，记录模块接口与访存掩码，复跑 EMU 用例。
+- [x] **E5-13** [NPC 的 `addi`](#e5-13-npc-的-addi)，核对取指、程序装载、执行拍数和写回。
+- [x] **E5-14** [NPC 的 `jalr`](#e5-14-npc-的-jalr)，复跑 E5-05，比较状态轨迹。
+- [x] **E5-15** [跑通 Verilator DPI-C 示例](#e5-15-verilator-dpi-c-示例)，保存命令和输出。
+- [x] **E5-16** [NPC 的 `ebreak`](#e5-16-npc-的-ebreak)，核对 RTL 触发和 C++ 退出。
+- [x] **E5-17** [完整 NPC](#e5-17-完整-minirv-npc)，记录模块接口与访存掩码，复跑 EMU 用例。
 
 ---
 
@@ -290,3 +290,161 @@ RV32I 见 `unpriv-isa-asciidoc.pdf`（20240411）第 2 章。
   PC=0x0c inst=0x00100073 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
   ebreak PASS
   ```
+
+### E5-13 NPC 的 addi
+
+**题目。** 按模块化思路搭建 `minirv NPC`（[npc/e5_minirv/npc/](npc/)），先将 `pc`/`inst` 拉到顶层由 C++ 侧提供指令存储器，在 RTL 中实现 `addi` 指令并验证取指、程序装载、执行拍数和寄存器写回。
+
+- **模块化搭建过程。**
+  1. **构建系统**：编写 [npc/Makefile](npc/Makefile)，纯 Verilator 命令行仿真，复用 `npc/vsrc/` 下的 `Reg.v` 与 `MuxKey*.v`，构建产物统一放至 `npc/build/e5_minirv_npc/`（已由 `.gitignore` 忽略），保留 `$(call git_commit, "sim RTL")` 与 `NEMU_HOME` 兜底，支持 `make lint`、`make run`、`make TRACE=1 run`。
+  2. **逐模块实现**：
+     - [ifu.v](npc/vsrc/ifu.v)：例化 `Reg #(32, 32'd0)` 维护 `pc`，每拍同步更新 `next_pc`。
+     - [idu.v](npc/vsrc/idu.v)：按 RV32E 拆分 `opcode`/`funct3`/`rd`/`rs1`/`rs2`（寄存器编号取低 4 位），用 `{{20{inst[31]}}, inst[31:20]}` 符号扩展生成 `imm_i`，识别 `is_addi` 并输出 `rf_wen`。
+     - [RegisterFile.v](npc/vsrc/RegisterFile.v)：16×32 位寄存器堆，加 `/* verilator public_flat_rd */` 供 C++ 通过 `dut.rootp->top__DOT__u_rf__DOT__rf[i]` 读取；采用**读写双保护**（`waddr != 0` 才写，读 `0` 号寄存器组合返回 `0`）。
+     - [exu.v](npc/vsrc/exu.v)：32 位加法 `exu_res = rdata1 + imm`。
+     - [lsu.v](npc/vsrc/lsu.v)：本阶段无访存指令，先直通 `lsu_res = exu_res` 占位。
+     - [wbu.v](npc/vsrc/wbu.v)：`wdata = lsu_res`，`next_pc = pc + 32'd4`。
+     - [top.v](npc/vsrc/top.v)：例化并连接上述 6 个子模块；E5-13 阶段针对尚未接入的 `rdata2` 与 RV32E 高位 `inst[19,11]` 用局部 `/* verilator lint_off UNUSEDSIGNAL */` 通过 `-Wall` 零警告检查。
+  3. **仿真时序**：`reset(10)` 复位 `pc = 0`；每拍先 `dut.inst = pmem_read(cur_pc)`，再 `single_cycle()`（`clk=0; eval()` 稳定组合逻辑，`clk=1; eval()` 同步写 `rf[rd]` 并更新 `pc`）。
+
+- **测试输入与实测。** 装入 5 条 `addi` 覆盖正数、累加、负立即数符号扩展（`-5`、`-1`）及 `x0` 写保护（`addi zero, zero, 100`），`make -C npc/e5_minirv/npc lint` 零警告，仿真 5 拍全部通过断言：
+
+  ```text
+  cyc=1 PC=0x00 inst=0x01400513 -> PC=0x04 | x0=0 ra=0x00000000 a0=20 a1=0
+  cyc=2 PC=0x04 inst=0x00a50513 -> PC=0x08 | x0=0 ra=0x00000000 a0=30 a1=0
+  cyc=3 PC=0x08 inst=0xffb50593 -> PC=0x0c | x0=0 ra=0x00000000 a0=30 a1=25
+  cyc=4 PC=0x0c inst=0xfff00093 -> PC=0x10 | x0=0 ra=0xffffffff a0=30 a1=25
+  cyc=5 PC=0x10 inst=0x06400013 -> PC=0x14 | x0=0 ra=0xffffffff a0=30 a1=25
+  E5-13 addi NPC PASS
+  ```
+
+### E5-14 NPC 的 jalr
+
+**题目。** 在 NPC 中加入 `jalr` 指令，复跑 E5-05 的 `_start -> fun -> halt` 程序，核对每拍状态轨迹是否与 `minirvEMU` 一致。
+
+- **改动点。**
+  - `idu.v`：增加 `is_jalr = (opcode == 7'b1100111) && (funct3 == 3'b000)`，并将 `rf_wen = is_addi || is_jalr`。
+  - `exu.v`：直接复用 `rdata1 + imm` 计算跳转基地址。
+  - `wbu.v`：新增 `is_jalr` 输入，`snpc = pc + 32'd4`，`jalr_target = {lsu_res[31:1], 1'b0}`（按手册清零最低位）；`is_jalr` 为真时 `wdata` 选 `snpc`、`next_pc` 选 `jalr_target`。
+  - 同步时序天然保证 `rd == rs1` 时先用组合逻辑读出的旧 `rdata1` 算目标地址，时钟上升沿再同时更新 `rf[rd]` 和 `pc`。
+
+- **实测。** 装入 E5-05 原程序（`0x0c` 为自环 `0x00c00067`），运行 6 拍与 [E5-05](#e5-05-两条指令的-minirvemu) 的 `minirvEMU` 轨迹逐拍完全一致：
+
+  ```text
+  cyc=1 PC=0x00 inst=0x01400513 -> PC=0x04 | ra=0x00000000 a0=0x00000014 x0=0
+  cyc=2 PC=0x04 inst=0x010000e7 -> PC=0x10 | ra=0x00000008 a0=0x00000014 x0=0
+  cyc=3 PC=0x10 inst=0x00a50513 -> PC=0x14 | ra=0x00000008 a0=0x0000001e x0=0
+  cyc=4 PC=0x14 inst=0x00008067 -> PC=0x08 | ra=0x00000008 a0=0x0000001e x0=0
+  cyc=5 PC=0x08 inst=0x00c000e7 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
+  cyc=6 PC=0x0c inst=0x00c00067 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
+  E5-14 jalr NPC PASS
+  ```
+
+### E5-15 Verilator DPI-C 示例
+
+**题目。** 阅读 Verilator 手册中的 DPI-C 章节，独立跑通官方 `add(1, 2)` 示例并保存命令与输出。
+
+- **源码。** 保存在 [dpi_example/our.v](dpi_example/our.v)（通过 `import "DPI-C" function int add (input int a, input int b);` 调用 C 函数并在 `$display` 后 `$finish`）和 [dpi_example/sim_main.cpp](dpi_example/sim_main.cpp)（包含 `Vour__Dpi.h` 与 `svdpi.h`，实现 `int add(int a, int b)`）。
+- **复现命令。**
+
+  ```bash
+  verilator -Wall --cc --exe --build --Mdir npc/build/e5_dpi_example -o Vour \
+    npc/e5_minirv/dpi_example/our.v npc/e5_minirv/dpi_example/sim_main.cpp \
+    && ./npc/build/e5_dpi_example/Vour
+  ```
+
+- **实测输出。**
+
+  ```text
+  00000001 + 00000002 = 00000003
+  - npc/e5_minirv/dpi_example/our.v:5: Verilog $finish
+  ```
+
+### E5-16 NPC 的 ebreak
+
+**题目。** 通过 DPI-C 机制在 RTL 中实现 `ebreak` 指令，使程序执行到 `0x0c <halt>` 时自动通知 C++ 仿真环境结束循环。
+
+- **实现。**
+  - `idu.v`：识别 `is_ebreak = (inst == 32'h00100073)`（全 32 位比对，同时自然消除了 `inst[19,11]` 的未用位告警）。
+  - `wbu.v`：导入 `import "DPI-C" function void npc_ebreak();`，在 `always @(posedge clk)` 中仅当 `!rst && is_ebreak` 时调用 `npc_ebreak()`（避免复位态或组合毛刺误触发）；同时 `next_pc` 在 `is_ebreak` 有效时保持 `pc` 不变，与 `minirvEMU` 终态一致。
+  - `main.cpp`：实现 `extern "C" void npc_ebreak() { npc_halted = true; }`，主循环改为 `while (!npc_halted)`。
+
+- **实测。** 将 `0x0c <halt>` 替换为 `0x00100073`，在第 6 拍命中 `ebreak` 后自动退出循环，终态 `PC = 0x0c`、`ra = 0x0c`、`a0 = 30`、`x0 = 0`：
+
+  ```text
+  cyc=1 PC=0x00 inst=0x01400513 -> PC=0x04 | ra=0x00000000 a0=0x00000014 x0=0
+  cyc=2 PC=0x04 inst=0x010000e7 -> PC=0x10 | ra=0x00000008 a0=0x00000014 x0=0
+  cyc=3 PC=0x10 inst=0x00a50513 -> PC=0x14 | ra=0x00000008 a0=0x0000001e x0=0
+  cyc=4 PC=0x14 inst=0x00008067 -> PC=0x08 | ra=0x00000008 a0=0x0000001e x0=0
+  cyc=5 PC=0x08 inst=0x00c000e7 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
+  cyc=6 PC=0x0c inst=0x00100073 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
+  E5-16 ebreak NPC PASS (halted at PC=0x0c after 6 cycles)
+  ```
+
+### E5-17 完整 minirv NPC
+
+**题目。** 通过 DPI-C `pmem_read` / `pmem_write` 实现取指与访存，补全 `add`、`lui`、`lw`、`lbu`、`sw`、`sb` 全部 8 条 `minirv` 指令 + `ebreak`，并在 NPC 上复跑 `minirvEMU` 的全部测试用例。
+
+#### 1. 模块接口总览
+
+顶层 [top.v](npc/vsrc/top.v) 仅保留 `clk`、`rst` 输入以及观测输出 `pc`、`inst`（取指已完全下沉到 `ifu.v` 的 DPI-C `pmem_read`）：
+
+| 模块 | 文件 | 输入端口 | 输出端口 | 核心职责 |
+| :--- | :--- | :--- | :--- | :--- |
+| `ifu` | [ifu.v](npc/vsrc/ifu.v) | `clk`, `rst`, `next_pc[31:0]` | `pc[31:0]`, `inst[31:0]` | `Reg #(32,0)` 存 `pc`；非复位态调用 `pmem_read(pc)` 取指，复位态输出 NOP (`0x00000013`) |
+| `idu` | [idu.v](npc/vsrc/idu.v) | `inst[31:0]` | `rd[3:0]`, `rs1[3:0]`, `rs2[3:0]`, `imm[31:0]`, `rf_wen`, `is_add`, `is_lui`, `is_jalr`, `mem_ren`, `is_lbu`, `mem_wen`, `is_sb`, `is_ebreak` | 译码 8 条指令 + `ebreak`；用 `MuxKeyWithDefault` 选择 I/S/U 三种立即数 |
+| `RegisterFile` | [RegisterFile.v](npc/vsrc/RegisterFile.v) | `clk`, `raddr1[3:0]`, `raddr2[3:0]`, `wdata[31:0]`, `waddr[3:0]`, `wen` | `rdata1[31:0]`, `rdata2[31:0]` | RV32E 16×32 位寄存器堆，`x0` 读写双保护 |
+| `exu` | [exu.v](npc/vsrc/exu.v) | `rdata1[31:0]`, `rdata2[31:0]`, `imm[31:0]`, `is_add`, `is_lui` | `exu_res[31:0]` | 统一单加法器：`op1 = is_lui ? 0 : rdata1`，`op2 = is_add ? rdata2 : imm`，`exu_res = op1 + op2` |
+| `lsu` | [lsu.v](npc/vsrc/lsu.v) | `clk`, `rst`, `exu_res[31:0]`, `rdata2[31:0]`, `mem_ren`, `is_lbu`, `mem_wen`, `is_sb` | `lsu_res[31:0]` | 组合读 `pmem_read`（仅 `mem_ren` 有效）+ `MuxKey` 字节提取；上升沿 `!rst && mem_wen` 调用 `pmem_write` |
+| `wbu` | [wbu.v](npc/vsrc/wbu.v) | `clk`, `rst`, `pc[31:0]`, `lsu_res[31:0]`, `is_jalr`, `is_ebreak` | `wdata[31:0]`, `next_pc[31:0]` | 生成写回数据与下一拍 `pc`；上升沿 `!rst && is_ebreak` 触发 DPI-C `npc_ebreak()` |
+
+#### 2. DPI-C 访存约定与写掩码（`wmask`）
+
+C++ 侧（[main.cpp](npc/csrc/main.cpp)）统一按 4 字节对齐字操作 `addr = raddr/waddr & ~0x3u`：
+- **`pmem_read(int raddr)`**：返回 `M[(raddr & ~0x3u) >> 2]`。RTL 的 `lsu.v` 仅在 `mem_ren` 有效时调用，避免算术指令产生越界读。
+- **`pmem_write(int waddr, int wdata, char wmask)`**：按 `wmask[3:0]` 逐字节更新 `M[(waddr & ~0x3u) >> 2]`，仅在 `posedge clk` 且 `!rst && mem_wen` 时调用，避免组合毛刺误写。
+
+| 指令 | `exu_res[1:0]` | RTL 侧读/写处理 | `wmask`（8 位） | `wdata` 传参 |
+| :--- | :---: | :--- | :---: | :--- |
+| `lw` | `2'b00` | 直接返回 32 位 `rdata_word` | — | — |
+| `lbu` | `2'b00` / `01` / `10` / `11` | `MuxKey` 按小端选 `rdata_word[7:0]` ~ `[31:24]`，高 24 位补 0 | — | — |
+| `sw` | `2'b00` | 4 字节全写 | `8'h0f` (`0000_1111`) | `rdata2` |
+| `sb` | `2'b00` | 写第 0 字节（`[7:0]`） | `8'h01` (`0000_0001`) | `{4{rdata2[7:0]}}` |
+| `sb` | `2'b01` | 写第 1 字节（`[15:8]`） | `8'h02` (`0000_0010`) | `{4{rdata2[7:0]}}` |
+| `sb` | `2'b10` | 写第 2 字节（`[23:16]`） | `8'h04` (`0000_0100`) | `{4{rdata2[7:0]}}` |
+| `sb` | `2'b11` | 写第 3 字节（`[31:24]`） | `8'h08` (`0000_1000`) | `{4{rdata2[7:0]}}` |
+
+> `sb` 将 `rdata2[7:0]` 复制 4 份广播到 4 个字节槽位，再配合 `sb_wmask = 8'b0000_0001 << exu_res[1:0]`，无需移位 32 位数据即可精准写入目标字节。
+
+#### 3. 复现命令与全量实测
+
+```bash
+# 静态检查（0 警告）
+make -C npc/e5_minirv/npc lint
+
+# 编译并运行全量 7 组测试（复跑 E5-05 ~ E5-12 全部用例 + jalr 边界）
+make -C npc/e5_minirv/npc run
+
+# 如需导出 VCD 波形（生成至 npc/build/e5_minirv_npc/wave.vcd）
+make -C npc/e5_minirv/npc TRACE=1 run
+```
+
+实测结果（全部 7 组用例自动运行至 `ebreak` 停机并通过断言，含 `TRACE=1` 波形导出验证）：
+
+```text
+=== E5-05/12 _start->fun->halt (entry=0x00) ===
+cyc=1 PC=0x00 inst=0x01400513 -> PC=0x04 | ra=0x00000000 a0=0x00000014 x0=0
+cyc=2 PC=0x04 inst=0x010000e7 -> PC=0x10 | ra=0x00000008 a0=0x00000014 x0=0
+cyc=3 PC=0x10 inst=0x00a50513 -> PC=0x14 | ra=0x00000008 a0=0x0000001e x0=0
+cyc=4 PC=0x14 inst=0x00008067 -> PC=0x08 | ra=0x00000008 a0=0x0000001e x0=0
+cyc=5 PC=0x08 inst=0x00c000e7 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
+cyc=6 PC=0x0c inst=0x00100073 -> PC=0x0c | ra=0x0000000c a0=0x0000001e x0=0
+minirv NPC [addi/jalr/ebreak] PASS
+minirv NPC [negative addi]    PASS
+minirv NPC [add/lui]          PASS
+minirv NPC [lw/sw]            PASS
+minirv NPC [lbu]              PASS
+minirv NPC [sb]               PASS
+minirv NPC [jalr edge]        PASS
+ALL E5-17 minirv NPC TESTS PASS!
+```
