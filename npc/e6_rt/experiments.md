@@ -251,6 +251,12 @@ make -C am-kernels/tests/am-tests ARCH=minirv-npc mainargs=t ARGS=--difftest git
 
 在工作区根目录运行，看到画面后按 `Ctrl+C` 退出。终端至少需要 128 列、60 行才能完整显示一帧。
 
+**字符画显示排查（2026-12-17）** — 按正常 `make run` 入口复跑，11.70 s 时收到第一帧，19.05 s 时第三帧出现文字内容，32.03 s 内共收到 6 帧完整的 128 × 60 字符画，其中 3 帧内容不同。当前可访问的 Bash 终端 `/dev/pts/4` 尺寸为 14 行、100 列。每行字符超出宽度后折行，60 行的画面又会滚屏，而采集到的画面最后 12 行全部是背景字符 `o`，因此小窗口可能只显示背景。把终端扩大到至少 128 列、60 行后再观察，启动期间需等待文字帧出现。若仍有问题，应继续记录该窗口的 `stty size` 与运行输出。 [本次日志](../build/e6_rt_npc/nes-debug-current.log) · [本次完整文字帧](../build/e6_rt_npc/nes-debug-frame.txt)
+
+**截图复核与显示调整** — 用户截图已经包含多行字符画。原映射把黑色像素显示为 `o`，背景会铺满终端，FPS 文本又会插入刷新过程。现将字符灰度表改为 ` .:-=+*#`，字符模式关闭 FPS，每帧先回到左上角清除旧内容，最后一行末尾直接结束以避免触发滚屏。重新编译后开启 DiffTest，26.20 s 内收到 4 帧完整画面，第三帧于 21.03 s 出现文字；黑色背景为空格，输出中没有 FPS 文本、退格符或 DiffTest 差异。`native` 目标也编译通过。终端窗口的最终观感待用户复看。 [调整后的完整文字帧](../build/e6_rt_npc/nes-display-frame.txt) · [复验输出](../build/e6_rt_npc/nes-display-verify.log)
+
+**刷新速度排查** — 原构建中的 Verilator `-O3` 对 RTL 转换做优化，生成的宿主 C++ 默认仍用 `-Os`。在 NPC Makefile 中用 `OPT_FAST`、`OPT_GLOBAL` 将宿主 C++ 改为 `-O3`，并把 Makefile 加入重编译依赖。默认 `HOST_OPT=-O3`。对同一个镜像顺序运行，每轮采集 4 帧，关闭 DiffTest 的帧间隔中位数从 4.187 s 降至 2.980 s，约提速 1.41 倍。优化后开启 DiffTest 的中位数为 5.105 s。三轮逐帧哈希一致，CPU 的 `dummy`、`load-store`、`wrong` 回归符合预期。测量统计的是传到主机的完整字符帧间隔，实测仍为每几秒一帧。当前键盘接口固定返回无按键，启动说明页本身会保持静止。 [测量记录](../build/e6_rt_npc/fps-comparison.log) · [测量数据](../build/e6_rt_npc/fps-comparison.json)
+
 ```bash
 export AM_HOME="$PWD/abstract-machine" NPC_HOME="$PWD/npc" CCACHE_DISABLE=1
 make -C fceux-am ARCH=minirv-npc mainargs=thwaite git_commit= run

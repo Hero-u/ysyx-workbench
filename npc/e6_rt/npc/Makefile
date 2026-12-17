@@ -11,7 +11,10 @@ OBJ_DIR   = $(BUILD_DIR)/obj_dir
 BIN       = $(BUILD_DIR)/$(TOPNAME)
 
 VERILATOR = verilator
+HOST_OPT ?= -O3
 VERILATOR_CFLAGS += -MMD --build -cc -Wall -O3 --x-assign fast --x-initial fast
+# Verilator 的 -O3 优化 RTL 转换，宿主 C++ 的优化级别由生成的 Makefile 控制。
+VERILATOR_CFLAGS += -MAKEFLAGS "OPT_FAST=$(HOST_OPT) OPT_GLOBAL=$(HOST_OPT)"
 ifeq ($(TRACE),1)
 VERILATOR_CFLAGS += --trace-vcd
 CXXFLAGS += -DENABLE_TRACE=1 -DWAVE_PATH=$(BUILD_DIR)/wave.vcd
@@ -23,7 +26,7 @@ default: $(BIN)
 
 $(shell mkdir -p $(BUILD_DIR))
 
-$(BIN): $(VSRCS) $(CSRCS) $(CHDRS)
+$(BIN): $(VSRCS) $(CSRCS) $(CHDRS) Makefile
 	@rm -rf $(OBJ_DIR)
 	$(VERILATOR) $(VERILATOR_CFLAGS) \
 		--top-module $(TOPNAME) $(VSRCS) $(CSRCS) \
