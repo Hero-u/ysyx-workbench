@@ -78,7 +78,11 @@ InitVideo(FCEUGI *gi)
 
 	s_inited = 1;
 
+#ifdef HAS_GUI
 	FCEUI_SetShowFPS(true);
+#else
+	FCEUI_SetShowFPS(false);
+#endif
 
 	s_paletterefresh = 1;
 
@@ -138,16 +142,16 @@ BlitScreen(uint8 *XBuf)
   }
   io_write(AM_GPU_FBDRAW, 0, 0, NULL, 0, 0, true);
 #else
-  printf("\033[0;0H");
+  printf("\033[H\033[J");
   for (i = 0; i < s_tlines; i += 4, XBuf += NWIDTH * 4) {
     Blit8ToHigh(XBuf, (uint8 *)canvas_line, NWIDTH, 1, NWIDTH * 4, 1, 1);
     for (int x = 0; x < NWIDTH; x += 2) {
       uint32_t color = canvas_line[x];
-      const char *list = "o. *O0@#";
+      const char *list = " .:-=+*#";
       char c = list[color / 0x222222u];
       putch(c);
     }
-    putch('\n');
+    if (i + 4 < s_tlines) putch('\n');
   }
 #endif
 }
