@@ -1,7 +1,9 @@
 #ifndef __CONFIG_H__
 #define __CONFIG_H__
 
-#define HAS_GUI
+#ifndef __ARCH_MINIRV_NPC
+# define HAS_GUI
+#endif
 #define SIZE_OPT
 
 #define SOUND_NONE 0
