@@ -4,6 +4,7 @@ TOPNAME ?= top
 COMMON_VSRCS := $(abspath ../../vsrc/Reg.v ../../vsrc/MuxKeyInternal.v ../../vsrc/MuxKey.v ../../vsrc/MuxKeyWithDefault.v)
 VSRCS := $(shell find $(abspath ./vsrc) -name "*.v") $(COMMON_VSRCS)
 CSRCS := $(shell find $(abspath ./csrc) -name "*.c" -or -name "*.cc" -or -name "*.cpp")
+CHDRS := $(wildcard $(abspath ./csrc)/*.h)
 
 BUILD_DIR = $(abspath ../../build/e6_rt_npc)
 OBJ_DIR   = $(BUILD_DIR)/obj_dir
@@ -22,10 +23,10 @@ default: $(BIN)
 
 $(shell mkdir -p $(BUILD_DIR))
 
-$(BIN): $(VSRCS) $(CSRCS)
+$(BIN): $(VSRCS) $(CSRCS) $(CHDRS)
 	@rm -rf $(OBJ_DIR)
 	$(VERILATOR) $(VERILATOR_CFLAGS) \
-		--top-module $(TOPNAME) $^ \
+		--top-module $(TOPNAME) $(VSRCS) $(CSRCS) \
 		$(addprefix -CFLAGS , $(CXXFLAGS)) \
 		--Mdir $(OBJ_DIR) --exe -o $(BIN)
 

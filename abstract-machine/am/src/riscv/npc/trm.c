@@ -12,6 +12,10 @@ Area heap = RANGE(&_heap_start, PMEM_END);
 static const char mainargs[MAINARGS_MAX_LEN] = TOSTRING(MAINARGS_PLACEHOLDER); // defined in CFLAGS
 
 void putch(char ch) {
+  volatile uint32_t *status = (volatile uint32_t *)0x10000004u;
+  while (*status == 0) {
+  }
+  *(volatile uint8_t *)0x10000000u = (uint8_t)ch;
 }
 
 void halt(int code) {

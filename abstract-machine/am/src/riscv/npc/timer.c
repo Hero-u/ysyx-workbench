@@ -1,10 +1,20 @@
 #include <am.h>
 
+#define TIMER_LO (*(volatile uint32_t *)0x20000000u)
+#define TIMER_HI (*(volatile uint32_t *)0x20000004u)
+
 void __am_timer_init() {
 }
 
 void __am_timer_uptime(AM_TIMER_UPTIME_T *uptime) {
-  uptime->us = 0;
+  uint32_t hi_before, lo, hi_after;
+  // Retry if the low half wrapped between the two high-half reads.
+  do {
+    hi_before = TIMER_HI;
+    lo = TIMER_LO;
+    hi_after = TIMER_HI;
+  } while (hi_before != hi_after);
+  uptime->us = ((uint64_t)hi_after << 32) | lo;
 }
 
 void __am_timer_rtc(AM_TIMER_RTC_T *rtc) {

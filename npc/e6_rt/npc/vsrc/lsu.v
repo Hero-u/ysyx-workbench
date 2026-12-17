@@ -1,28 +1,15 @@
-// LSU (Load-Store Unit)：通过 DPI-C 实现 lw / lbu / sw / sb 访存
+// LSU：选取读回的字节，并生成内存写数据和字节掩码。
 module lsu (
-  input         clk,
-  input         rst,
   input  [31:0] exu_res,
   input  [31:0] rdata2,
+  input  [31:0] rdata_word,
   input         mem_ren,
   input         is_lbu,
-  input         mem_wen,
   input         is_sb,
-  output [31:0] lsu_res
+  output [31:0] lsu_res,
+  output [31:0] mem_wdata,
+  output [7:0]  mem_wmask
 );
-  import "DPI-C" function int  pmem_read(input int raddr);
-  import "DPI-C" function void pmem_write(input int waddr, input int wdata, input byte wmask);
-
-  // 1. 组合读（仅 mem_ren 有效时读取 4 字节对齐字）
-  reg [31:0] rdata_word;
-  always @(*) begin
-    if (mem_ren) begin
-      rdata_word = pmem_read(exu_res);
-    end else begin
-      rdata_word = 32'd0;
-    end
-  end
-
   // 小端序按 addr[1:0] 提取字节，供 lbu 零扩展使用
   wire [7:0] rdata_byte;
   MuxKey #(
@@ -43,14 +30,8 @@ module lsu (
   wire [31:0] load_data = is_lbu ? {24'd0, rdata_byte} : rdata_word;
   assign lsu_res = mem_ren ? load_data : exu_res;
 
-  // 2. 同步写（时钟上升沿且非复位态执行）：sw 掩码 0x0f，sb 按 addr[1:0] 移位
+  // sw 的掩码为 0x0f，sb 按 addr[1:0] 选择目标字节。
   wire [7:0]  sb_wmask  = 8'b0000_0001 << exu_res[1:0];
-  wire [7:0]  mem_wmask = is_sb ? sb_wmask : 8'h0f;
-  wire [31:0] mem_wdata = is_sb ? {4{rdata2[7:0]}} : rdata2;
-
-  always @(posedge clk) begin
-    if (!rst && mem_wen) begin
-      pmem_write(exu_res, mem_wdata, mem_wmask);
-    end
-  end
+  assign mem_wmask = is_sb ? sb_wmask : 8'h0f;
+  assign mem_wdata = is_sb ? {4{rdata2[7:0]}} : rdata2;
 endmodule
